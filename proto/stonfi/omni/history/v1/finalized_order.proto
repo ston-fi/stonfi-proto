@@ -37,6 +37,8 @@ message ListFinalizedOrdersRequest {
 }
 
 // Finalized order history row.
+//
+// `lt` and `status` are always returned regardless of `field_list`.
 message FinalizedOrder {
   // Monotonic logical time assigned to this finalized order.
   //
@@ -58,44 +60,67 @@ message FinalizedOrder {
   // Blockchain-specific identifier of the **Output asset**.
   stonfi.common.v1.AssetId output_asset = 11;
 
-  // Amount of **Input asset** specified in the quote.
+  // Amount of **Input asset** specified in the quote, encoded as a decimal
+  // string in the asset's smallest units.
   optional string quote_input_units = 12;
 
-  // Amount of **Output asset** specified in the quote.
+  // Amount of **Output asset** specified in the quote, encoded as a decimal
+  // string in the asset's smallest units.
   optional string quote_output_units = 13;
 
-  // Integrator fee in percentage points (1/1,000,000 or 0.0001%).
-  //
-  // The integrator fee is always collected in **Output asset**.
-  optional uint32 integrator_fee_pips = 20;
+  // Quote-level integrator fee rate in parts per million.
+  optional uint32 integrator_fee_ppm = 20;
 
-  // Protocol fee for the corresponding settlement method in percentage points
-  // (1/1,000,000 or 0.0001%).
-  //
-  // The protocol fee is always collected in **Output asset**.
-  optional uint32 protocol_fee_pips = 21;
+  // Quote-level protocol fee rate in parts per million.
+  optional uint32 protocol_fee_ppm = 21;
 
-  // Actual amount of **Input asset** that was filled.
+  // Actual amount of **Input asset** that was filled, encoded as a decimal
+  // string in the asset's smallest units.
   //
   // For partially filled orders, this value describes the input amount that was
   // actually filled, not the original quoted amount.
   optional string actual_input_units = 30;
 
-  // Actual amount of **Output asset** that was delivered.
+  // Actual amount of **Output asset** that was delivered, encoded as a decimal
+  // string in the asset's smallest units.
   //
   // For partially filled orders, this value describes the output amount that was
   // actually delivered, not the original quoted amount.
   optional string actual_output_units = 31;
 
-  // Protocol fee amount in **Output asset**.
+  // Protocol fee amount in **Output asset**, encoded as a decimal string in the
+  // asset's smallest units.
   //
   // The protocol fee is always collected in **Output asset**.
   optional string actual_protocol_fee_units = 32;
 
-  // Integrator fee amount in **Output asset**.
+  // Integrator fee amount in **Output asset**, encoded as a decimal string in the
+  // asset's smallest units.
   //
   // The integrator fee is always collected in **Output asset**.
   optional string actual_integrator_fee_units = 33;
+
+  // USD value of the **Input asset** amount actually filled, encoded as a decimal
+  // string.
+  //
+  // Accounts for any partial fill of the order.
+  optional string actual_input_volume_usd = 34;
+
+  // USD value of the **Output asset** amount actually delivered, encoded as a
+  // decimal string.
+  //
+  // Accounts for any partial fill of the order.
+  optional string actual_output_volume_usd = 35;
+
+  // Actual protocol fee in USD, encoded as a decimal string.
+  //
+  // Accounts for any partial fill of the order.
+  optional string actual_protocol_fee_usd = 36;
+
+  // Actual integrator fee in USD, encoded as a decimal string.
+  //
+  // Accounts for any partial fill of the order.
+  optional string actual_integrator_fee_usd = 37;
 
   // Trader wallet address on the source blockchain.
   stonfi.common.v1.ChainAddress src_trader_address = 40;
@@ -118,16 +143,16 @@ message FinalizedOrder {
   // Human-readable resolver name.
   optional string resolver_name = 51;
 
-  // Timestamp when the RFQ was requested, in UTC seconds.
+  // Timestamp when the RFQ was requested, in Unix UTC seconds.
   optional uint64 quote_request_time = 60;
 
-  // Timestamp when the quote was produced, in UTC seconds.
+  // Timestamp when the quote was produced, in Unix UTC seconds.
   optional uint64 quote_time = 61;
 
-  // Timestamp when the order was created, in UTC seconds.
+  // Timestamp when the order was created, in Unix UTC seconds.
   optional uint64 order_create_time = 62;
 
-  // Timestamp when the order reached a final state, in UTC seconds.
+  // Timestamp when the order reached a final state, in Unix UTC seconds.
   optional uint64 order_finalize_time = 63;
 
 }
@@ -147,9 +172,11 @@ message ListFinalizedOrdersResponse {
 // Request for one finalized order by quote ID.
 message FinalizedOrderByQuoteIdRequest {
   // ID of the quote received from `QuoteRpc`.
+  //
+  // An unknown or non-finalized order returns `NOT_FOUND`.
   string quote_id = 1;
 
-  // Optional response field selector.
+  // Optional response field selector for the same resource returned by `List`.
   //
   // When specified, the service may omit optional fields that were not
   // requested by the client. When omitted, the service returns all fields.
@@ -162,7 +189,8 @@ service FinalizedOrdersRpc {
   rpc List(ListFinalizedOrdersRequest)
       returns (ListFinalizedOrdersResponse) {}
 
-  // Returns one finalized order by quote ID.
+  // Returns one finalized order by quote ID, or `NOT_FOUND` if no finalized
+  // order exists for that quote.
   rpc GetByQuoteId(FinalizedOrderByQuoteIdRequest)
       returns (FinalizedOrder) {}
 }

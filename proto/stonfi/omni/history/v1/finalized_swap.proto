@@ -1,0 +1,244 @@
+syntax = "proto3";
+
+package stonfi.omni.history.v1;
+
+import "stonfi/common/types.proto";
+import "stonfi/common/v1/types/asset_id.proto";
+import "stonfi/common/v1/types/chain_address.proto";
+import "stonfi/omni/history/v1/common.proto";
+import "stonfi/omni/v1beta8/types/common.proto";
+
+// Finalized swap history row.
+//
+// The full hierarchy is ordered by the internal route, step, and chunk indexes;
+// those indexes are intentionally not exposed. `lt`, `status` and
+// every included child status are always returned regardless of `field_list`.
+message FinalizedSwap {
+  // Monotonic logical time assigned to this finalized swap.
+  //
+  // This value is used for stable ascending scans and pagination.
+  uint64 lt = 1;
+
+  // Terminal status of the whole swap.
+  stonfi.omni.v1beta8.TradeStatus status = 2;
+
+  // ID of the quote received from `QuoteRpc`.
+  optional string quote_id = 3;
+
+  // RFQ identifier, when the swap originated from an RFQ.
+  optional string rfq_id = 4;
+
+  // Root input asset.
+  stonfi.common.v1.AssetId input_asset = 10;
+
+  // Root output asset.
+  stonfi.common.v1.AssetId output_asset = 11;
+
+  // Quoted root input amount in the input asset's smallest units, encoded as a
+  // decimal string.
+  optional string quote_input_units = 12;
+
+  // Quoted root output amount in the output asset's smallest units, encoded as
+  // a decimal string.
+  optional string quote_output_units = 13;
+
+  // Quote-level integrator fee rate in parts per million.
+  optional uint32 integrator_fee_ppm = 20;
+
+  // Quote-level protocol fee rate in parts per million.
+  optional uint32 protocol_fee_ppm = 21;
+
+  // Actual root input amount consumed across all executed routes, encoded as a
+  // decimal string in the input asset's smallest units.
+  optional string actual_input_units = 30;
+
+  // Actual root output amount produced across all executed routes, encoded as a
+  // decimal string in the output asset's smallest units.
+  optional string actual_output_units = 31;
+
+  // Quote-level protocol fee in the root output asset's smallest units,
+  // encoded as a decimal string.
+  optional string actual_protocol_fee_units = 32;
+
+  // Quote-level integrator fee in the root output asset's smallest units,
+  // encoded as a decimal string.
+  optional string actual_integrator_fee_units = 33;
+
+  // USD value of the **Input asset** amount actually delivered.
+  optional string actual_input_volume_usd = 34;
+
+  // USD value of the **Output asset** amount actually delivered.
+  optional string actual_output_volume_usd = 35;
+
+  // Actual protocol fee in USD.
+  optional string actual_protocol_fee_usd = 36;
+
+  // Actual integrator fee in USD.
+  optional string actual_integrator_fee_usd = 37;
+
+  // Wallet that supplied the root input asset.
+  stonfi.common.v1.ChainAddress src_trader_address = 40;
+
+  // Wallet that receives the root output asset.
+  stonfi.common.v1.ChainAddress dst_trader_address = 41;
+
+  // Integrator wallet address.
+  stonfi.common.v1.ChainAddress integrator_address = 42;
+
+  // Resolver ID.
+  optional string resolver_id = 50;
+
+  // Human-readable resolver name.
+  optional string resolver_name = 51;
+
+  // Timestamp when the RFQ was requested, in Unix UTC seconds.
+  optional uint64 quote_request_time = 60;
+
+  // Timestamp when the quote was produced, in Unix UTC seconds.
+  optional uint64 quote_time = 61;
+
+  // Maximum transaction timestamp across all chunks, in Unix UTC seconds.
+  optional uint64 swap_finalize_time = 62;
+
+  // Complete ordered set of routes belonging to the quote.
+  repeated FinalizedSwapRoute routes = 100;
+}
+
+// One finalized route within a swap.
+message FinalizedSwapRoute {
+  // Terminal route status.
+  stonfi.omni.v1beta8.TradeStatus status = 1;
+
+  // Actual root input amount consumed by this route, encoded as a decimal
+  // string in the root input asset's smallest units.
+  optional string input_units = 10;
+
+  // Actual root output amount produced by this route, encoded as a decimal
+  // string in the root output asset's smallest units.
+  optional string output_units = 11;
+
+  // Outgoing transaction timestamp, in Unix UTC seconds.
+  optional uint64 outgoing_tx_timestamp = 20;
+
+  // Outgoing transaction logical time.
+  optional uint64 outgoing_tx_lt = 21;
+
+  // Outgoing transaction hash.
+  optional string outgoing_tx_hash = 22;
+
+  // Complete ordered set of steps belonging to this route.
+  repeated FinalizedSwapStep steps = 100;
+}
+
+// One finalized protocol step within a swap route.
+message FinalizedSwapStep {
+  // Terminal step status.
+  stonfi.omni.v1beta8.TradeStatus status = 1;
+
+  // Exact, case-sensitive protocol name. New names may be introduced without a
+  // protobuf schema change.
+  optional string protocol = 2;
+
+  // Pool address used by this step.
+  stonfi.common.v1.ChainAddress pool_address = 3;
+
+  // Input asset of this step.
+  stonfi.common.v1.AssetId input_asset = 10;
+
+  // Output asset of this step.
+  stonfi.common.v1.AssetId output_asset = 11;
+
+  // Actual input amount consumed by this step, encoded as a decimal string in
+  // the step input asset's smallest units.
+  optional string input_units = 12;
+
+  // Actual output amount produced by this step, encoded as a decimal string in
+  // the step output asset's smallest units.
+  optional string output_units = 13;
+
+  // USD value of the actual step input amount, encoded as a decimal string.
+  optional string input_volume_usd = 14;
+
+  // USD value of the actual step output amount, encoded as a decimal string.
+  optional string output_volume_usd = 15;
+
+  // Complete ordered set of chunks belonging to this step.
+  repeated FinalizedSwapChunk chunks = 100;
+}
+
+// One finalized transaction chunk within a swap step.
+message FinalizedSwapChunk {
+  // Terminal chunk status.
+  stonfi.omni.v1beta8.TradeStatus status = 1;
+
+  // Transaction timestamp, in Unix UTC seconds.
+  optional uint64 tx_timestamp = 10;
+
+  // Transaction logical time.
+  optional uint64 tx_lt = 11;
+
+  // Transaction hash.
+  optional string tx_hash = 12;
+}
+
+// Request for finalized swap history.
+message ListFinalizedSwapsRequest {
+  // Optional filters applied before paging.
+  //
+  // All supplied filters must match. Responses
+  // always contain the complete route/step/chunk tree for admitted swaps.
+  repeated Filter filters = 1;
+
+  // Logical time cursor for pagination.
+  //
+  // Set this to the `lt` value of the last item from the previous response. The
+  // next page starts after this value. When omitted, scanning starts from the
+  // beginning of the filtered result set.
+  optional uint64 prev_lt = 10;
+
+  // Maximum number of finalized swaps to return.
+  //
+  // Valid values are in range [1, 1000].
+  //
+  // When omitted, the default value is 1000.
+  optional uint32 limit = 11;
+
+  // Optional dotted response field selector for the full nested resource. When
+  // omitted, all fields are returned. `lt`, root `status`, and every included
+  // child status cannot be excluded.
+  optional stonfi.common.StringList field_list = 20;
+}
+
+// Response for finalized swap history.
+message ListFinalizedSwapsResponse {
+  // Finalized swaps matching the request.
+  repeated FinalizedSwap swaps = 1;
+
+  // Indicates whether more matching items are available.
+  //
+  // If true, request the next page with the last returned swap's `lt` as
+  // `prev_lt`.
+  bool has_next_page = 2;
+}
+
+// Request for one finalized swap by quote ID.
+message FinalizedSwapByQuoteIdRequest {
+  // Quote identifier. An unknown or non-finalized swap returns `NOT_FOUND`.
+  string quote_id = 1;
+
+  // Optional dotted response field selector for the same full nested resource
+  // returned by `List`. When omitted, all fields are returned.
+  optional stonfi.common.StringList field_list = 20;
+}
+
+// Finalized swap history service.
+service FinalizedSwapsRpc {
+  // Returns finalized swaps sorted by `lt` in ascending order.
+  rpc List(ListFinalizedSwapsRequest)
+      returns (ListFinalizedSwapsResponse) {}
+
+  // Returns one complete finalized swap by quote ID, or `NOT_FOUND` when the
+  // quote is unknown or has not reached a final state.
+  rpc GetByQuoteId(FinalizedSwapByQuoteIdRequest)
+      returns (FinalizedSwap) {}
+}

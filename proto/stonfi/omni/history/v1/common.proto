@@ -7,12 +7,14 @@ import "stonfi/common/v1/types/chain_address.proto";
 import "stonfi/common/v1/types/asset_id.proto";
 import "stonfi/omni/v1beta8/types/common.proto";
 
-// Inclusive/exclusive order creation timestamp range filter.
+// Inclusive/exclusive timestamp range filter.
+//
+// The consuming method defines which timestamp this range applies to.
 message TimeRange {
-  // Inclusive lower bound for the order creation timestamp, in UTC seconds.
+  // Inclusive lower timestamp bound, in Unix UTC seconds.
   optional uint64 from_timestamp = 1;
 
-  // Exclusive upper bound for the order creation timestamp, in UTC seconds.
+  // Exclusive upper timestamp bound, in Unix UTC seconds.
   optional uint64 to_timestamp = 2;
 }
 
@@ -28,18 +30,18 @@ message AddressList {
   repeated stonfi.common.v1.ChainAddress addresses = 1;
 }
 
-// Filter expression for finalized order history and aggregate requests.
+// Filter expression for finalized trades history and aggregate requests.
 message Filter {
   // Filter condition. Multiple filters in a request are combined with AND
   // semantics. Repeated values inside a single filter are combined with OR
   // semantics.
   oneof filter {
-    // Filters by order creation timestamp.
+    // Filters by trade finalization timestamp.
     TimeRange time_range = 1;
 
     // Filters by final trade status.
     //
-    // History contains only finalized orders, so `TRADE_STATUS_IN_PROGRESS` is
+    // History contains only finalized trades, so `TRADE_STATUS_IN_PROGRESS` is
     // not expected to match any history rows.
     stonfi.omni.v1beta8.TradeStatus status = 2;
 
