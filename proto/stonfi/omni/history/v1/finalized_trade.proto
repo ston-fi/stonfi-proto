@@ -1,0 +1,211 @@
+syntax = "proto3";
+
+package stonfi.omni.history.v1;
+
+import "stonfi/common/types.proto";
+import "stonfi/common/v1/types/asset_id.proto";
+import "stonfi/common/v1/types/chain_address.proto";
+import "stonfi/omni/history/v1/common.proto";
+import "stonfi/omni/history/v1/finalized_order.proto";
+import "stonfi/omni/history/v1/finalized_swap.proto";
+import "stonfi/omni/v1beta8/types/common.proto";
+
+// One finalized root trade. Executions, routes, steps and chunks are children
+// of the trade and do not produce additional rows.
+//
+// `lt`, `kind`, `quote_id`, `status` and the matching details variant are always
+// returned regardless of `field_list`. Unavailable optional values are omitted.
+message FinalizedTrade {
+  // Stable history ordering value, unique across finalized orders and swaps.
+  // Used for pagination; independent of on-chain transaction LTs.
+  uint64 lt = 1;
+
+  // Terminal trade status; never `TRADE_STATUS_IN_PROGRESS`.
+  stonfi.omni.v1beta8.TradeStatus status = 2;
+
+  // Quote ID, globally unique across orders and swaps.
+  string quote_id = 3;
+
+  // Concrete trade kind matching the details variant.
+  TradeKind kind = 4;
+
+  // RFQ ID, when the order or swap originated from an RFQ.
+  optional string rfq_id = 5;
+
+  // Root input asset, not an intermediate route asset.
+  stonfi.common.v1.AssetId input_asset = 10;
+
+  // Root output asset, not an intermediate route asset.
+  stonfi.common.v1.AssetId output_asset = 11;
+
+  // Quoted root input amount, as a decimal string in the asset's smallest units.
+  optional string quote_input_units = 12;
+
+  // Quoted root output amount, as a decimal string in the asset's smallest units.
+  optional string quote_output_units = 13;
+
+  // Quote-level integrator fee rate in parts per million.
+  optional uint32 integrator_fee_ppm = 20;
+
+  // Quote-level protocol fee rate in parts per million.
+  optional uint32 protocol_fee_ppm = 21;
+
+  // Actual root input consumed across all fills/routes, as a decimal string in
+  // the input asset's smallest units.
+  optional string actual_input_units = 30;
+
+  // Actual root output delivered across all fills/routes, as a decimal string
+  // in the output asset's smallest units.
+  optional string actual_output_units = 31;
+
+  // Actual protocol fee in root output asset units, as a decimal string.
+  optional string actual_protocol_fee_units = 32;
+
+  // Actual integrator fee in root output asset units, as a decimal string.
+  optional string actual_integrator_fee_units = 33;
+
+  // Actual root input consumed, valued in USD using the exchange rate at the
+  // time of the trade. Encoded as a decimal string.
+  optional string actual_input_volume_usd = 34;
+
+  // Actual root output delivered, valued in USD using the exchange rate at
+  // the time of the trade. Encoded as a decimal string.
+  optional string actual_output_volume_usd = 35;
+
+  // Actual protocol fee in USD, using the root output asset's exchange rate
+  // at the time of the trade. Encoded as a decimal string.
+  optional string actual_protocol_fee_usd = 36;
+
+  // Actual integrator fee in USD, using the root output asset's exchange rate
+  // at the time of the trade. Encoded as a decimal string.
+  optional string actual_integrator_fee_usd = 37;
+
+  // Trader wallet on the source network.
+  stonfi.common.v1.ChainAddress src_trader_address = 40;
+
+  // Trader wallet on the destination network.
+  stonfi.common.v1.ChainAddress dst_trader_address = 41;
+
+  // Integrator wallet receiving fees.
+  stonfi.common.v1.ChainAddress integrator_address = 44;
+
+  // Resolver ID.
+  optional string resolver_id = 50;
+
+  // Human-readable resolver name.
+  optional string resolver_name = 51;
+
+  // RFQ request timestamp, in Unix UTC seconds.
+  optional uint64 quote_request_time = 60;
+
+  // Quote timestamp, in Unix UTC seconds.
+  optional uint64 quote_time = 61;
+
+  // Trade finalization timestamp, in Unix UTC seconds.
+  optional uint64 finalize_time = 62;
+
+  // Exactly one variant matching `kind`, including when its optional fields
+  // were not selected. Shared fields are carried only on this root resource.
+  oneof details {
+    // Details of an escrow order.
+    FinalizedTradeOrderDetails order = 100;
+
+    // Details of a DEX swap.
+    FinalizedTradeSwapDetails swap = 101;
+  }
+}
+
+// Order-specific fields of a unified trade.
+message FinalizedTradeOrderDetails {
+  // Order creation timestamp, in Unix UTC seconds.
+  optional uint64 order_create_time = 1;
+
+  // Creation/funding transaction hash of an on-chain limit order on the input
+  // asset's network. TON: 64 hex characters without a prefix; EVM: `0x` plus
+  // 64 hex characters. Omitted for off-chain creation or if unavailable.
+  optional string order_creation_tx_hash = 70;
+
+  // On-chain limit order cancellation transaction hash on the input asset's
+  // network, in the same format as `order_create_tx_hash`. Omitted for off-chain
+  // cancellation or if unavailable.
+  optional string order_cancellation_tx_hash = 71;
+
+  // Settlement hashes grouped by execution/fill, ordered by unique `index`.
+  repeated OrderExecution executions = 4;
+
+  // Resolver wallet on the source network, when available.
+  stonfi.common.v1.ChainAddress src_resolver_address = 5;
+
+  // Resolver wallet on the destination network, when available.
+  stonfi.common.v1.ChainAddress dst_resolver_address = 6;
+}
+
+// Swap-specific fields of a unified trade.
+message FinalizedTradeSwapDetails {
+  // Complete ordered route/step/chunk tree. Field selection preserves all
+  // nodes and their statuses.
+  repeated FinalizedSwapRoute routes = 100;
+}
+
+// Request for a page of finalized orders and swaps.
+message ListFinalizedTradesRequest {
+  // Root-trade filters applied before paging. All filters must match.
+  // Time ranges apply to `finalize_time`; asset filters inspect root assets.
+  repeated Filter filters = 1;
+
+  // Exclusive pagination boundary: the `lt` of the last returned trade.
+  // ASC returns trades with `lt > cursor_lt`; DESC uses `lt < cursor_lt`.
+  // When omitted, scanning starts at the selected end. Keep filters and
+  // direction unchanged between pages. The scan reads current data,
+  // not an immutable snapshot.
+  optional uint64 cursor_lt = 10;
+
+  // Maximum number of trades to return, in [1, 1000]. Defaults to 1000.
+  optional uint32 limit = 11;
+
+  // Orders by `lt`. Absent or unspecified means ASC; DESC returns larger
+  // values first. Unsupported enum values are invalid arguments.
+  optional SortDirection sort_direction = 12;
+
+  // Dotted field paths relative to each trade, e.g. `actual_input_units`,
+  // `order.src_resolver_address`, `order.executions.src_create_tx_hash`, or
+  // `swap.routes.steps.chunks.tx_hash`.
+  // A parent selects its subtree. Absent selects all fields; empty retains only
+  // mandatory identity/status fields and containers. Unknown paths are invalid
+  // arguments.
+  // Selection preserves swap nodes/statuses and, when order executions are
+  // selected, all execution entries with their index.
+  optional stonfi.common.StringList field_list = 20;
+}
+
+// One page from the common finalized trade population.
+message ListFinalizedTradesResponse {
+  // Matching root trades in the requested order.
+  repeated FinalizedTrade trades = 1;
+
+  // Whether another matching trade exists after the returned page in the
+  // selected direction. If true, use the last returned trade's `lt` as
+  // `cursor_lt` to request the next page.
+  bool has_next_page = 2;
+}
+
+// Request for one finalized trade by quote ID.
+message FinalizedTradeByQuoteIdRequest {
+  // Globally unique quote ID of the order or swap.
+  string quote_id = 1;
+
+  // Optional dotted response field selector for the same full nested resource
+  // returned by `List`. When omitted, all fields are returned.
+  optional stonfi.common.StringList field_list = 20;
+}
+
+// Unified history of finalized orders and swaps.
+service FinalizedTradesRpc {
+  // Lists both kinds with common fields and kind-specific details.
+  rpc List(ListFinalizedTradesRequest) returns (ListFinalizedTradesResponse) {}
+
+  // Looks up a finalized trade by quote ID with the same field selection as
+  // `List`. Returns `NOT_FOUND` if no finalized trade exists for that ID.
+  rpc GetByQuoteId(FinalizedTradeByQuoteIdRequest)
+      returns (FinalizedTrade) {}
+}

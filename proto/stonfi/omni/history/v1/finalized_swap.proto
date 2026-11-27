@@ -64,16 +64,20 @@ message FinalizedSwap {
   // encoded as a decimal string.
   optional string actual_integrator_fee_units = 33;
 
-  // USD value of the **Input asset** amount actually delivered.
+  // Actual root input consumed, valued in USD using the exchange rate at the
+  // time of the swap. Encoded as a decimal string.
   optional string actual_input_volume_usd = 34;
 
-  // USD value of the **Output asset** amount actually delivered.
+  // Actual root output delivered, valued in USD using the exchange rate at
+  // the time of the swap. Encoded as a decimal string.
   optional string actual_output_volume_usd = 35;
 
-  // Actual protocol fee in USD.
+  // Actual protocol fee in USD, using the root output asset's exchange rate
+  // at the time of the swap. Encoded as a decimal string.
   optional string actual_protocol_fee_usd = 36;
 
-  // Actual integrator fee in USD.
+  // Actual integrator fee in USD, using the root output asset's exchange rate
+  // at the time of the swap. Encoded as a decimal string.
   optional string actual_integrator_fee_usd = 37;
 
   // Wallet that supplied the root input asset.
@@ -156,10 +160,12 @@ message FinalizedSwapStep {
   // the step output asset's smallest units.
   optional string output_units = 13;
 
-  // USD value of the actual step input amount, encoded as a decimal string.
+  // Actual step input consumed, valued in USD using the step input asset's
+  // exchange rate at the time of the swap. Encoded as a decimal string.
   optional string input_volume_usd = 14;
 
-  // USD value of the actual step output amount, encoded as a decimal string.
+  // Actual step output produced, valued in USD using the step output asset's
+  // exchange rate at the time of the swap. Encoded as a decimal string.
   optional string output_volume_usd = 15;
 
   // Complete ordered set of chunks belonging to this step.

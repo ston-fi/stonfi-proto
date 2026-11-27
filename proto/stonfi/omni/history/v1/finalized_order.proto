@@ -36,6 +36,41 @@ message ListFinalizedOrdersRequest {
   optional stonfi.common.StringList field_list = 20;
 }
 
+// Settlement transaction hashes for one execution/fill of an order.
+//
+// `src_*` fields refer to the Input position on the root input asset's network;
+// `dst_*` fields refer to the Output position on the root output asset's network.
+// Both positions may be on the same network. TON hashes are 64 hexadecimal
+// characters without a prefix; EVM hashes are `0x` followed by 64 hexadecimal
+// characters. Hashes describe operations that took effect, not submitted
+// attempts or authorizations. The same hash may occur in several fields.
+// Unavailable or unselected hashes are omitted, not returned as empty strings.
+// A missing hash does not prove that the operation did not occur.
+message OrderExecution {
+  // Execution/fill index, always present in responses regardless of field
+  // selection. JSON encodes it as a decimal string, including "0".
+  optional uint64 index = 1;
+
+  // Creation/funding or reservation of the Input position on the source network.
+  optional string input_position_creation_tx_hash = 2;
+
+  // Creation and funding of the Output position on the destination network.
+  optional string output_position_creation_tx_hash = 3;
+
+  // Completion that unlocks the Input position on the source network.
+  optional string input_position_completion_tx_hash = 4;
+
+  // Completion that unlocks the Output position on the destination network.
+  optional string output_position_completion_tx_hash = 5;
+
+  // Rollback of the Input position on the source network.
+  optional string input_position_rollback_tx_hash = 6;
+
+  // Rollback of the Output position on the destination network.
+  optional string output_position_rollback_tx_hash = 7;
+}
+
+
 // Finalized order history row.
 //
 // `lt` and `status` are always returned regardless of `field_list`.
@@ -100,26 +135,20 @@ message FinalizedOrder {
   // The integrator fee is always collected in **Output asset**.
   optional string actual_integrator_fee_units = 33;
 
-  // USD value of the **Input asset** amount actually filled, encoded as a decimal
-  // string.
-  //
-  // Accounts for any partial fill of the order.
+  // USD value of the **Input asset** actually filled, including partial fills.
+  // Uses the exchange rate at the time of the trade. Encoded as a decimal string.
   optional string actual_input_volume_usd = 34;
 
-  // USD value of the **Output asset** amount actually delivered, encoded as a
-  // decimal string.
-  //
-  // Accounts for any partial fill of the order.
+  // USD value of the **Output asset** actually delivered, including partial fills.
+  // Uses the exchange rate at the time of the trade. Encoded as a decimal string.
   optional string actual_output_volume_usd = 35;
 
-  // Actual protocol fee in USD, encoded as a decimal string.
-  //
-  // Accounts for any partial fill of the order.
+  // Actual protocol fee across fills, valued in USD using the output asset's
+  // exchange rate at the time of the trade. Encoded as a decimal string.
   optional string actual_protocol_fee_usd = 36;
 
-  // Actual integrator fee in USD, encoded as a decimal string.
-  //
-  // Accounts for any partial fill of the order.
+  // Actual integrator fee across fills, valued in USD using the output asset's
+  // exchange rate at the time of the trade. Encoded as a decimal string.
   optional string actual_integrator_fee_usd = 37;
 
   // Trader wallet address on the source blockchain.
@@ -154,6 +183,20 @@ message FinalizedOrder {
 
   // Timestamp when the order reached a final state, in Unix UTC seconds.
   optional uint64 order_finalize_time = 63;
+
+  // Creation/funding transaction hash of an on-chain limit order on the input
+  // asset's network. TON: 64 hex characters without a prefix; EVM: `0x` plus
+  // 64 hex characters. Omitted for off-chain creation or if unavailable.
+  optional string order_creation_tx_hash = 70;
+
+  // On-chain limit order cancellation transaction hash on the input asset's
+  // network, in the same format as `order_create_tx_hash`. Omitted for off-chain
+  // cancellation or if unavailable.
+  optional string order_cancellation_tx_hash = 71;
+
+  // Settlement hashes grouped by execution/fill, ordered by unique `index`.
+  // Dotted field selection preserves every included execution and its index.
+  repeated OrderExecution executions = 72;
 
 }
 

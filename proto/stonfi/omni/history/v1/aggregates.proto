@@ -8,29 +8,14 @@ import "stonfi/common/v1/types/chain_address.proto";
 import "stonfi/omni/history/v1/common.proto";
 import "stonfi/omni/v1beta8/types/common.proto";
 
-// Time bucket size used for aggregate rows.
-enum TimeGrouping {
-  // No time grouping is applied.
-  TIME_GROUPING_UNSPECIFIED = 0;
-
-  // Groups rows by UTC calendar day.
-  TIME_GROUPING_DAY = 1;
-
-  // Groups rows by UTC hour.
-  TIME_GROUPING_HOUR = 2;
-}
-
 // Request for finalized order aggregate statistics.
 message FinalizedOrderAggregatesRequest {
   // Optional filters applied before aggregation.
   //
   // The result must match all supplied filters.
   //
-  // If omitted, only requests without dimensions or time grouping are supported;
-  // the service returns a single row for all available data.
-  //
-  // If specified, the filters must include `time_range` with a maximum duration
-  // of 31 days (744 hours).
+  // Requests with filters or time grouping require a bounded `time_range` of
+  // at most 31 days (744 hours).
   repeated Filter filters = 1;
 
   // Time grouping by `order_finalize_time`.
@@ -128,20 +113,20 @@ message FinalizedOrderAggregatesRow {
   // expected in this field.
   optional stonfi.omni.v1beta8.TradeStatus status = 12;
 
-  // **Aggregate:** Quoted input volume of finalized orders in USD, as a decimal
-  // string, for example "12345.67".
+  // **Aggregate:** Sum of quoted input volumes for finalized orders, using the
+  // USD exchange rate at the time of each trade. Decimal string, e.g. "12345.67".
   optional string finalized_orders_volume_usd = 100;
 
-  // **Aggregate:** Filled input volume of finalized orders in USD, as a decimal
-  // string, for example "12345.67".
+  // **Aggregate:** Sum of filled input volumes for finalized orders, using the
+  // USD exchange rate at the time of each trade. Decimal string, e.g. "12345.67".
   optional string filled_orders_volume_usd = 101;
 
-  // **Aggregate:** Protocol fees in USD, as a decimal string, for example
-  // "12345.67".
+  // **Aggregate:** Sum of protocol fees, using the output asset's USD exchange
+  // rate at the time of each trade. Decimal string, e.g. "12345.67".
   optional string protocol_fees_usd = 102;
 
-  // **Aggregate:** Integrator fees in USD, as a decimal string, for example
-  // "12345.67".
+  // **Aggregate:** Sum of integrator fees, using the output asset's USD exchange
+  // rate at the time of each trade. Decimal string, e.g. "12345.67".
   optional string integrator_fees_usd = 103;
 
   // **Aggregate:** Number of finalized orders.
@@ -158,9 +143,9 @@ message FinalizedOrderAggregatesRow {
 // assets.
 //
 // A request without filters, dimensions, or time grouping may return one
-// all-time row. Every other request must include a bounded `time_range` of at
-// most 31 days (744 hours). Time grouping uses `swap_finalize_time` and supports
-// `TIME_GROUPING_HOUR` and `TIME_GROUPING_DAY`.
+// all-time row. Requests with filters or time grouping require a bounded
+// `time_range` of at most 31 days (744 hours). Time grouping uses
+// `swap_finalize_time` and supports `TIME_GROUPING_HOUR` and `TIME_GROUPING_DAY`.
 //
 // Missing USD values are ignored. A metric for which all values are missing is
 // zero; no completeness flag is exposed. Rows whose selected metrics are all
@@ -235,18 +220,20 @@ message FinalizedSwapAggregatesRow {
   // **Dimension:** Terminal swap status.
   optional stonfi.omni.v1beta8.TradeStatus status = 9;
 
-  // **Aggregate:** Quoted input volume of finalized swaps in USD, as a decimal
-  // string, for example "12345.67".
+  // **Aggregate:** Sum of quoted input volumes for finalized swaps, using the
+  // USD exchange rate at the time of each swap. Decimal string, e.g. "12345.67".
   optional string finalized_swaps_volume_usd = 100;
 
-  // **Aggregate:** Filled input volume of finalized swaps in USD, as a decimal
-  // string, for example "12345.67".
+  // **Aggregate:** Sum of filled input volumes for finalized swaps, using the
+  // USD exchange rate at the time of each swap. Decimal string, e.g. "12345.67".
   optional string filled_swaps_volume_usd = 101;
 
-  // **Aggregate:** Quote-level protocol fees in USD, as a decimal string.
+  // **Aggregate:** Sum of quote-level protocol fees, using the output asset's
+  // USD exchange rate at the time of each swap. Encoded as a decimal string.
   optional string protocol_fees_usd = 102;
 
-  // **Aggregate:** Quote-level integrator fees in USD, as a decimal string.
+  // **Aggregate:** Sum of quote-level integrator fees, using the output asset's
+  // USD exchange rate at the time of each swap. Encoded as a decimal string.
   optional string integrator_fees_usd = 103;
 
   // **Aggregate:** Exact number of distinct finalized swap quote IDs.
@@ -256,14 +243,167 @@ message FinalizedSwapAggregatesRow {
   optional uint64 unique_trader_wallets_count = 111;
 }
 
-// Aggregate statistics service for finalized orders and finalized swaps.
+// Request for finalized trade aggregate statistics.
 //
-// Aggregate requests are subject to service-defined computation limits. At the
-// moment, the filtered data range must not exceed 31 days. These limits may
-// become stricter in the future, and the service may introduce rate limiting.
+// Aggregation operates on the same root trades as the unified List. Each
+// `quote_id` contributes once across orders and swaps, irrespective of executions,
+// routes, steps and chunks. Paging and field selection do not affect totals.
+//
+// All-time requests may include `kind` filters. Other filters or time grouping
+// require a bounded `time_range` of at most 31 days (744 hours). Oversized
+// requests fail as a whole.
+message FinalizedTradeAggregatesRequest {
+  // Optional filters applied before aggregation.
+  //
+  // The result must match all supplied filters.
+  //
+  // Time ranges apply to finalization; asset filters inspect root assets.
+  repeated Filter filters = 1;
+
+  // Time grouping by `FinalizedTrade.finalize_time`.
+  //
+  // Supported values are `TIME_GROUPING_HOUR` and `TIME_GROUPING_DAY`.
+  //
+  // When omitted or unspecified, no time grouping is applied.
+  optional TimeGrouping time_grouping = 2;
+
+  // Dimensions to group by.
+  //
+  // Supported dimension fields:
+  // - `kind`
+  // - `src_chain_id`
+  // - `dst_chain_id`
+  // - `input_asset`
+  // - `output_asset`
+  // - `src_trader_address`
+  // - `dst_trader_address`
+  // - `src_resolver_address`
+  // - `dst_resolver_address`
+  // - `integrator_address`
+  // - `resolver_id`
+  // - `status`
+  //
+  // When omitted or empty, the service returns one aggregate row for each
+  // requested time period, or a single row when time grouping is not requested.
+  // Unknown names are invalid arguments. Missing dimension values form one
+  // group.
+  //
+  // Resolver address dimensions use order details; swaps have no value for
+  // these dimensions and belong to the missing-value group.
+  optional stonfi.common.StringList dimensions = 3;
+
+  // Optional aggregate field selector.
+  //
+  // Top-level aggregates:
+  // - `finalized_trades_volume_usd`
+  // - `filled_trades_volume_usd`
+  // - `protocol_fees_usd`
+  // - `integrator_fees_usd`
+  // - `finalized_trades_count`
+  // - `unique_trader_wallets_count`
+  //
+  // When omitted, the service may return the full metric set. An empty list is
+  // allowed. Unknown names are invalid arguments.
+  optional stonfi.common.StringList aggregates_list = 100;
+}
+
+// Response with finalized trade aggregate statistics.
+message FinalizedTradeAggregatesResponse {
+  // Aggregated rows for the entire filtered population.
+  repeated FinalizedTradeAggregatesRow rows = 1;
+}
+
+// One aggregate row.
+//
+// The row contains the selected **Dimension** and **Aggregate** fields.
+// Unselected fields are omitted. Rows whose selected metrics are all zero are
+// omitted. Missing USD values are ignored; a metric for which all values are
+// missing is zero.
+message FinalizedTradeAggregatesRow {
+  // **Dimension:** Start of the time period.
+  //
+  // The value is formatted as an ISO 8601 UTC timestamp
+  // (`YYYY-MM-DDTHH:mm:SSZ`). This field is set only when time grouping is
+  // requested.
+  optional string time_period = 1;
+
+  // **Dimension:** Source blockchain.
+  optional string src_chain_id = 2;
+
+  // **Dimension:** Destination blockchain.
+  optional string dst_chain_id = 3;
+
+  // **Dimension:** Blockchain-specific identifier of the root **Input asset**.
+  optional stonfi.common.v1.AssetId input_asset = 4;
+
+  // **Dimension:** Blockchain-specific identifier of the root **Output asset**.
+  optional stonfi.common.v1.AssetId output_asset = 5;
+
+  // **Dimension:** Trader wallet address on the source blockchain.
+  optional stonfi.common.v1.ChainAddress src_trader_address = 6;
+
+  // **Dimension:** Trader wallet address on the destination blockchain.
+  optional stonfi.common.v1.ChainAddress dst_trader_address = 7;
+
+  // **Dimension:** Order resolver wallet address on the source blockchain,
+  // when available. Absent for swaps.
+  optional stonfi.common.v1.ChainAddress src_resolver_address = 8;
+
+  // **Dimension:** Order resolver wallet address on the destination blockchain,
+  // when available. Absent for swaps.
+  optional stonfi.common.v1.ChainAddress dst_resolver_address = 9;
+
+  // **Dimension:** Integrator wallet address.
+  optional stonfi.common.v1.ChainAddress integrator_address = 10;
+
+  // **Dimension:** Resolver ID.
+  optional string resolver_id = 11;
+
+  // **Dimension:** Final trade status.
+  //
+  // History contains only finalized trades, so `TRADE_STATUS_IN_PROGRESS` is
+  // not expected in this field.
+  optional stonfi.omni.v1beta8.TradeStatus status = 12;
+
+  // **Dimension:** Concrete trade kind, only when requested as a dimension.
+  optional TradeKind kind = 13;
+
+  // **Aggregate:** Sum of quoted root input volumes, using the USD exchange
+  // rate at the time of each trade. Decimal string, e.g. "12345.67".
+  optional string finalized_trades_volume_usd = 100;
+
+  // **Aggregate:** Sum of filled root input volumes, including partial fills,
+  // using the USD exchange rate at the time of each trade. Decimal string,
+  // e.g. "12345.67".
+  optional string filled_trades_volume_usd = 101;
+
+  // **Aggregate:** Sum of root protocol fees, using the output asset's USD
+  // exchange rate at the time of each trade. Decimal string, e.g. "12345.67".
+  optional string protocol_fees_usd = 102;
+
+  // **Aggregate:** Sum of root integrator fees, using the output asset's USD
+  // exchange rate at the time of each trade. Decimal string, e.g. "12345.67".
+  optional string integrator_fees_usd = 103;
+
+  // **Aggregate:** Exact number of distinct quote IDs across finalized orders
+  // and swaps.
+  optional uint64 finalized_trades_count = 110;
+
+  // **Aggregate:** Exact distinct count over the union of source and destination
+  // trader wallets across both kinds. The network is part of wallet identity;
+  // a wallet shared by several trades or both sides counts once per group.
+  optional uint64 unique_trader_wallets_count = 111;
+}
+
+// Aggregate statistics for finalized trades. Each method defines its supported
+// metrics, grouping and query limits.
 service AggregatesRpc {
 
   // Returns aggregate statistics for finalized orders.
+  //
+  // All-time aggregates (no `time_range`) can be grouped by any supported
+  // dimension except `src_trader_address`, `dst_trader_address`,
+  // `src_resolver_address` and `dst_resolver_address`.
   //
   // The method is not paginated. Clients choose which metrics to return with
   // `aggregates_list`. If the request is too broad, the service may reject it
@@ -273,9 +413,26 @@ service AggregatesRpc {
 
   // Returns aggregate statistics for finalized swaps.
   //
+  // All-time aggregates (no `time_range`) can be grouped by any supported
+  // dimension except `src_trader_address` and `dst_trader_address`. Only order
+  // and unified trade aggregates support `src_resolver_address` and
+  // `dst_resolver_address`.
+  //
   // The method is not paginated. Clients choose which metrics to return with
   // `aggregates_list`. If the request is too broad, the service may reject it
   // and require narrower filters or grouping.
   rpc FinalizedSwapAggregates(FinalizedSwapAggregatesRequest)
       returns (FinalizedSwapAggregatesResponse) {}
+
+  // Returns aggregate statistics for finalized trades.
+  //
+  // All-time aggregates (no `time_range`) can be grouped by any supported
+  // dimension except `src_trader_address`, `dst_trader_address`,
+  // `src_resolver_address` and `dst_resolver_address`.
+  //
+  // The method is not paginated. Clients choose which metrics to return with
+  // `aggregates_list`. If the request is too broad, the service may reject it
+  // and require narrower filters or grouping.
+  rpc FinalizedTradeAggregates(FinalizedTradeAggregatesRequest)
+      returns (FinalizedTradeAggregatesResponse) {}
 }

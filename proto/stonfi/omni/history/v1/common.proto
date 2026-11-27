@@ -7,6 +7,43 @@ import "stonfi/common/v1/types/chain_address.proto";
 import "stonfi/common/v1/types/asset_id.proto";
 import "stonfi/omni/v1beta8/types/common.proto";
 
+// Time bucket size used for aggregate rows.
+enum TimeGrouping {
+  // No time grouping is applied.
+  TIME_GROUPING_UNSPECIFIED = 0;
+
+  // Groups rows by UTC calendar day.
+  TIME_GROUPING_DAY = 1;
+
+  // Groups rows by UTC hour.
+  TIME_GROUPING_HOUR = 2;
+}
+
+// Root trade represented by unified history. Unsupported enum values in
+// requests are invalid arguments.
+enum TradeKind {
+  // Applies no kind restriction in a filter; not returned for a trade.
+  TRADE_KIND_UNSPECIFIED = 0;
+
+  // Escrow order, including its executions.
+  TRADE_KIND_ORDER = 1;
+
+  // DEX swap, including its routes, steps and chunks.
+  TRADE_KIND_SWAP = 2;
+}
+
+// Sort order for history pagination by logical time (`lt`).
+enum SortDirection {
+  // Uses ascending order.
+  SORT_DIRECTION_UNSPECIFIED = 0;
+
+  // Smallest ordering key first.
+  SORT_DIRECTION_ASC = 1;
+
+  // Largest ordering key first.
+  SORT_DIRECTION_DESC = 2;
+}
+
 // Inclusive/exclusive timestamp range filter.
 //
 // The consuming method defines which timestamp this range applies to.
@@ -45,6 +82,9 @@ message Filter {
     // not expected to match any history rows.
     stonfi.omni.v1beta8.TradeStatus status = 2;
 
+    // Filters by root trade kind. Unspecified applies no kind restriction.
+    TradeKind kind = 3;
+
     // Filters by source blockchain.
     stonfi.common.StringList src_chain_in_list = 10;
 
@@ -72,13 +112,15 @@ message Filter {
     // Filters by either source-side or destination-side trader wallet address.
     AddressList trader_either_address_in_list = 32;
 
-    // Filters by source-side resolver wallet address.
+    // Filters orders by source-side resolver wallet address. Swaps do not match.
     AddressList resolver_src_address_in_list = 40;
 
-    // Filters by destination-side resolver wallet address.
+    // Filters orders by destination-side resolver wallet address. Swaps do not
+    // match.
     AddressList resolver_dst_address_in_list = 41;
 
-    // Filters by either source-side or destination-side resolver wallet address.
+    // Filters orders by either source-side or destination-side resolver wallet
+    // address. Swaps do not match.
     AddressList resolver_either_address_in_list = 42;
 
     // Filters by resolver ID.
