@@ -53,9 +53,9 @@ message ProtocolParams {
   // Maximum duration since the trader creates the position before the resolver
   // must reserve it.
   //
-  // At the end of this timeout, exclusivity ends. The trader's position may
-  // become available for withdrawal, and Dutch auction may start if specified
-  // by the escrow condition.
+  // The resulting order contains an absolute exclusivity deadline. Once that
+  // deadline is reached, public reserve and trader cancellation are permitted
+  // subject to the order's validity and state.
   sint64 exclusivity_timeout = 21;
 }
 
