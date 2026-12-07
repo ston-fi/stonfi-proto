@@ -1,0 +1,104 @@
+syntax = "proto3";
+
+package stonfi.omni.history.v1;
+
+import "stonfi/common/v1/types/asset_id.proto";
+import "stonfi/common/v1/types/chain_address.proto";
+import "stonfi/omni/history/v1/common.proto";
+
+// Effect of a posting on the vault's balance.
+enum VaultDirection {
+  VAULT_DIRECTION_UNSPECIFIED = 0;
+  VAULT_DIRECTION_CREDIT = 1;
+  VAULT_DIRECTION_DEBIT = 2;
+}
+
+// Role of the recipient of a vault fee.
+enum FeeAttribution {
+  FEE_ROLE_UNSPECIFIED = 0;
+  FEE_ROLE_INTEGRATOR = 1;
+  FEE_ROLE_PROTOCOL = 2;
+}
+
+// One executed vault balance movement. The tuple (chain_id, tx_hash,
+// event_index) identifies the posting across repeated observations.
+message VaultOperation {
+  // Assigned history ordering value used for pagination. Distinct postings
+  // can have the same LT.
+  uint64 lt = 1;
+
+  // Network on which the vault transaction executed, such as "ton".
+  string chain_id = 2;
+
+  // Hash of the vault transaction. TON hashes use 64 hexadecimal characters.
+  string tx_hash = 3;
+
+  // Zero-based event index within the transaction. Defaults to zero.
+  uint32 event_index = 4;
+
+  // Vault transaction time in Unix UTC milliseconds.
+  uint64 tx_timestamp_ms = 5;
+
+  // Owner of the vault.
+  stonfi.common.v1.ChainAddress owner_address = 10;
+
+  // Vault whose balance changed.
+  stonfi.common.v1.ChainAddress vault_address = 11;
+
+  // Minter associated with the vault.
+  stonfi.common.v1.ChainAddress minter_address = 12;
+
+  // Asset credited to or debited from the vault.
+  stonfi.common.v1.AssetId asset = 13;
+
+  // Recorded operation label, such as `deposit`, `withdraw` or `add_fees`.
+  string operation = 20;
+
+  // Whether the movement increased or decreased the vault balance.
+  VaultDirection direction = 21;
+
+  // Identifies the protocol or integrator as the fee recipient. Omitted when
+  // the role is unknown or the posting has no fee.
+  optional FeeAttribution fee_attribution = 22;
+
+  // Unsigned 256-bit amount in the asset's smallest units, as a decimal string.
+  string amount_units = 30;
+
+  // USD value of the amount, using the exchange rate at the time of the vault
+  // transaction. Encoded as a decimal string. Omitted when unavailable.
+  optional string amount_usd = 31;
+}
+
+// Selects a page of postings matching all filters, ordered by history LT.
+message ListVaultOperationsRequest {
+  // Conditions applied before paging.
+  repeated VaultOperationFilter filters = 1;
+
+  // LT of the last returned posting. ASC resumes strictly above the cursor
+  // and DESC strictly below it. Omit it for the first page. Keep the filters
+  // and direction fixed between pages. A page boundary can skip postings
+  // that share an LT. Older postings can appear after a page has been read.
+  optional uint64 cursor_lt = 10;
+
+  // Maximum postings to return, from 1 to 1000. Defaults to 1000.
+  optional uint32 limit = 11;
+
+  // Absent or unspecified means ASC. Unsupported values are invalid arguments.
+  optional SortDirection sort_direction = 12;
+}
+
+// One page of vault postings.
+message ListVaultOperationsResponse {
+  // Matching postings in the requested order.
+  repeated VaultOperation operations = 1;
+
+  // True when another matching LT lies strictly beyond the last returned LT
+  // in the requested direction.
+  bool has_next_page = 2;
+}
+
+// History of executed Escrow and Fee Collector vault movements.
+service VaultOperationsRpc {
+  // Returns a page of distinct postings with an assigned history LT.
+  rpc List(ListVaultOperationsRequest) returns (ListVaultOperationsResponse) {}
+}

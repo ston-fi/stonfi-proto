@@ -1,0 +1,89 @@
+syntax = "proto3";
+
+package stonfi.omni.history.v1;
+
+import "stonfi/common/types.proto";
+import "stonfi/common/v1/types/asset_id.proto";
+import "stonfi/common/v1/types/chain_address.proto";
+import "stonfi/omni/history/v1/common.proto";
+
+// Aggregates the same postings with an assigned LT as VaultOperationsRpc.List.
+// Each (chain_id, tx_hash, event_index) contributes once, including when
+// distinct postings share the same LT.
+//
+// A filter for one owner allows an all-time query, including grouping by
+// asset. All other queries require a bounded time_range of at most 31 days
+// (744 hours). Oversized requests fail as a whole.
+message VaultOperationAggregatesRequest {
+  // All filters must match. Time ranges apply to the vault transaction time.
+  repeated VaultOperationFilter filters = 1;
+
+  // Groups vault transaction times by UTC hour or day. Omitted or unspecified
+  // means a single period for the requested interval.
+  optional TimeGrouping time_grouping = 2;
+
+  // Group by any of `owner_address`, `asset`, `minter_address` and `chain_id`.
+  // An omitted or empty list selects one total per period. Unknown dimension
+  // names are invalid arguments.
+  optional stonfi.common.StringList dimensions = 3;
+
+  // Selects from `accrued_units`, `withdrawn_units`, `accrued_usd` and
+  // `withdrawn_usd`.
+  // Unit sums require `asset` in `dimensions` or filters restricting the
+  // request to one distinct `AssetId`. A group by `chain_id` alone can contain
+  // multiple assets. If any group can mix assets, explicitly selecting either
+  // unit sum rejects the entire request with `INVALID_ARGUMENT`, even when USD
+  // sums are also selected. Omitting the list returns only the USD sums in
+  // that case and all four sums for single-asset groups.
+  // Unknown metric names are invalid arguments.
+  optional stonfi.common.StringList aggregates_list = 100;
+}
+
+// Aggregate totals for the selected groups of vault postings.
+message VaultOperationAggregatesResponse {
+  // Groups over the entire filtered journal. Groups whose selected metrics
+  // are all zero are omitted.
+  repeated VaultOperationAggregatesRow rows = 1;
+}
+
+// One group's selected dimensions and metrics. Sums include all matching
+// operation types. USD totals sum the available `VaultOperation.amount_usd`
+// values in each direction. A total with no priced postings is zero.
+message VaultOperationAggregatesRow {
+  // Start of the UTC hour or day as an ISO 8601 timestamp, when requested.
+  optional string time_period = 1;
+
+  // Vault transaction network.
+  optional string chain_id = 2;
+
+  // Vault owner wallet.
+  optional stonfi.common.v1.ChainAddress owner_address = 3;
+
+  // Asset credited or debited.
+  optional stonfi.common.v1.AssetId asset = 4;
+
+  // Minter associated with the vault.
+  optional stonfi.common.v1.ChainAddress minter_address = 6;
+
+  // Total credited in one asset's smallest units, as an unsigned decimal string.
+  optional string accrued_units = 100;
+
+  // Total debited in one asset's smallest units, as an unsigned decimal string.
+  optional string withdrawn_units = 101;
+
+  // Sum of credits in USD, using the exchange rate at the time of each vault
+  // transaction. Encoded as an unsigned decimal string.
+  optional string accrued_usd = 102;
+
+  // Sum of debits in USD, using the exchange rate at the time of each vault
+  // transaction. Encoded as an unsigned decimal string.
+  optional string withdrawn_usd = 103;
+}
+
+// Aggregate statistics for executed vault movements.
+service VaultAggregatesRpc {
+
+  // Returns totals for vault postings across the full filtered population.
+  rpc VaultOperationAggregates(VaultOperationAggregatesRequest)
+      returns (VaultOperationAggregatesResponse) {}
+}

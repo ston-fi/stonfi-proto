@@ -131,3 +131,25 @@ message Filter {
 
   }
 }
+
+// A condition for vault journal and aggregate queries. All conditions in a
+// request must match. Any value in one list matches that condition.
+message VaultOperationFilter {
+  oneof filter {
+    // Vault transaction time, with inclusive lower and exclusive upper bounds
+    // in Unix UTC seconds.
+    TimeRange time_range = 1;
+
+    // Network IDs of the vault.
+    stonfi.common.StringList chain_in_list = 10;
+
+    // Assets moved by the posting.
+    AssetList asset_in_list = 20;
+
+    // Vault owner wallets.
+    AddressList owner_address_in_list = 30;
+
+    // Minter contracts.
+    AddressList minter_address_in_list = 31;
+  }
+}
