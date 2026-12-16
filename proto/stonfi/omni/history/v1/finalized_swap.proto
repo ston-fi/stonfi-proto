@@ -56,12 +56,16 @@ message FinalizedSwap {
   // decimal string in the output asset's smallest units.
   optional string actual_output_units = 31;
 
-  // Quote-level protocol fee in the root output asset's smallest units,
-  // encoded as a decimal string.
+  // Total actual protocol fee in the root output asset's smallest units,
+  // encoded as a decimal string. Present only when all route protocol fee
+  // amounts are known and every nonzero fee is in the root output asset.
+  // If absent, see `routes` for available protocol fee amounts and assets.
   optional string actual_protocol_fee_units = 32;
 
-  // Quote-level integrator fee in the root output asset's smallest units,
-  // encoded as a decimal string.
+  // Total actual integrator fee in the root output asset's smallest units,
+  // encoded as a decimal string. Present only when all route integrator fee
+  // amounts are known and every nonzero fee is in the root output asset.
+  // If absent, see `routes` for available integrator fee amounts and assets.
   optional string actual_integrator_fee_units = 33;
 
   // Actual root input consumed, valued in USD using the exchange rate at the
@@ -129,6 +133,24 @@ message FinalizedSwapRoute {
 
   // Outgoing transaction hash.
   optional string outgoing_tx_hash = 22;
+
+  // Asset in which this route's protocol fee is denominated. Present when
+  // known, even if the amount is unknown.
+  stonfi.common.v1.AssetId protocol_fee_asset = 30;
+
+  // Actual protocol fee as an unsigned decimal string in protocol_fee_asset's
+  // smallest units. A confirmed zero is "0". Omitted if the amount is unknown
+  // or if a nonzero amount's asset is unknown.
+  optional string actual_protocol_fee_units = 32;
+
+  // Asset in which this route's integrator fee is denominated. Present when
+  // known, even if the amount is unknown.
+  stonfi.common.v1.AssetId integrator_fee_asset = 31;
+
+  // Actual integrator fee as an unsigned decimal string in integrator_fee_asset's
+  // smallest units. A confirmed zero is "0". Omitted if the amount is unknown
+  // or if a nonzero amount's asset is unknown.
+  optional string actual_integrator_fee_units = 33;
 
   // Complete ordered set of steps belonging to this route.
   repeated FinalizedSwapStep steps = 100;
