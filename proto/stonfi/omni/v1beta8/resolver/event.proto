@@ -7,6 +7,7 @@ import "stonfi/common/v1/types/chain_address.proto";
 import "stonfi/omni/v1beta8/types/common.proto";
 import "stonfi/omni/v1beta8/types/htlc.proto";
 import "stonfi/omni/v1beta8/types/order.proto";
+import "stonfi/omni/v1beta8/types/position.proto";
 import "stonfi/omni/v1beta8/types/quote.proto";
 
 ////////////////////////////////////////////////////////////////////
@@ -18,6 +19,8 @@ message ProtocolParams {
   // The amount of protocol fees specific to corresponding method in percentage
   // in points (1/1,000,000 or 0.0001%). The protocol fees are always collected
   // in **Output asset**.
+  // For v2, this is the effective rate including the server-side folded share
+  // of the integrator fee, capped at 10,000 (1%).
   uint32 protocol_fee_pips = 1;
 
   // (HTLC-Only) Asset used as the security deposit on the **Source**
@@ -57,6 +60,23 @@ message ProtocolParams {
   // deadline is reached, public reserve and trader cancellation are permitted
   // subject to the order's validity and state.
   sint64 exclusivity_timeout = 21;
+
+  // Input escrow selected by the service for order settlement on the source network.
+  // Present for v2 order-settlement RFQs; omitted when inapplicable.
+  // Recognize configured legacy addresses, otherwise inspect the selected
+  // contract with getEscrowContractInfo. Resolvers may ignore unsupported
+  // requests. The returned Quote uses this selected contract.
+  optional stonfi.common.v1.ChainAddress input_protocol_contract_address = 30;
+
+  // Output escrow selected for HTLC settlement, with the same discovery
+  // and selection rules as input_protocol_contract_address. Present for v2
+  // HTLC RFQs and omitted for bilateral settlement.
+  optional stonfi.common.v1.ChainAddress output_protocol_contract_address = 31;
+
+  // Public ABI version of the selected escrow contracts. For HTLC, both
+  // contracts have this same major and minor. Present for v2 order-settlement
+  // RFQs and omitted for legacy. The returned Quote carries the same version.
+  optional EscrowAbiVersion escrow_abi_version = 32;
 }
 
 ////////////////////////////////////////////////////////////////////
@@ -241,7 +261,9 @@ message OrderUpdatedEvent {
     SignedOrder signed_order = 22;
   }
 
-  // The parameters necessary to create the position on **Destination** blockchain.
+  // Legacy Output position parameters. Retained for legacy settlement.
+  // For v2, obtain complete terms after Input position reserve from
+  // ExecutionUpdatedEvent.execution.output_position_terms.
   //
   // TODO: In the next version of API, `OrderSettlementData` should be refactored to
   // include hash of chain-specific parameters and this field should be removed.
@@ -310,11 +332,29 @@ message ExecutionUpdatedEvent {
     SignedOrder signed_order = 22;
   }
 
-  // The parameters necessary to create the position on **Destination** blockchain.
+  // Legacy Output position parameters. Retained for legacy settlement.
+  // V2 uses execution.output_position_terms instead.
   //
   // TODO: In the next version of API, `OrderSettlementData` should be refactored to
   // include hash of chain-specific parameters and this field should be removed.
   optional HtlcDstPositionParams dst_position_params = 30;
+
+  // Non-expiring authorization for public rollback of this execution's Input position.
+  // The service issues it after public rollback opens on the Input network and after
+  // confirming Output position rollback or confirming that the matching Output
+  // position was never created and can no longer be created/activated.
+  //
+  // Carries signed issued_at and the raw signature. The containing field, Execution
+  // and Quote supply the purpose and target context for chain-specific encoding.
+  // Absence does not imply that an already issued signature was revoked.
+  RollbackAttestation input_public_rollback_attestation = 40;
+
+  // Non-expiring authorization for public rollback of this execution's Output position,
+  // with the same typed representation as the Input authorization, including issued_at.
+  // The service issues it only after public rollback opens on the Output network;
+  // it does not issue it after publishing the secret or observing it on-chain.
+  // Public rollback requires this attestation even after its time window opens.
+  RollbackAttestation output_public_rollback_attestation = 41;
 }
 
 // Service sends this event in response to `SignResolverAddressRequest`.

@@ -149,8 +149,11 @@ service OrderRpc {
   // Get list of active user's orders.
   rpc GetActive(ActiveOrdersRequest) returns (ActiveOrdersResponse) {}
 
-  // Streams updates for a specific order until the client disconnects or the
-  // order reaches the final state.
+  // Streams snapshots until the client disconnects or the order reaches a final
+  // state. Each v2 Order snapshot includes the escrow ABI version for
+  // position verification. The service also sends a snapshot when a transaction
+  // hash becomes available or a refusal flag first becomes true for the order
+  // or a fill.
   rpc Track(TrackOrderRequest) returns (stream OrderStatusEvent) {}
 
   // Registers a signed order together with its serialized off-chain details.

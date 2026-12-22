@@ -91,6 +91,29 @@ message InvalidateQuoteRequest {
   string rfq_id = 1;
 }
 
+// Informs the trader that you have decided not to reserve the Input position.
+// Send this while the order's remaining input is offered exclusively to you.
+// This notification only sets `Order.reservation_refused` for the trader's UI.
+// Order execution follows the usual exclusivity and settlement rules.
+message RefuseReservationRequest {
+  // Copy `OrderUpdatedEvent.quote.quote_id` from the exclusive offer.
+  string quote_id = 1;
+}
+
+// Informs the trader that you have decided not to create the HTLC Output
+// position for this fill. Send this after reserving the Input position, while
+// Output position creation is still pending for your execution.
+// This notification only sets `Execution.execution_refused` for the trader's
+// UI. The execution follows its usual settlement rules and deadlines.
+message RefuseExecutionRequest {
+  // Copy `ExecutionUpdatedEvent.quote.quote_id` for this fill.
+  string quote_id = 1;
+
+  // Copy `ExecutionUpdatedEvent.execution.index`, including zero for the
+  // first or only fill.
+  uint64 execution_index = 2;
+}
+
 // Requests a protocol-specific signature for a resolver address.
 message SignResolverAddressRequest {
 
@@ -102,7 +125,8 @@ message SignResolverAddressRequest {
   stonfi.common.v1.ChainAddress protocol_contract_address = 2;
 }
 
-// Requests from resolver.
+// Requests sent by the resolver. The `refuse_reservation` and `refuse_execution`
+// notifications are one-way and can be safely retried after reconnecting.
 message ResolverRequest {
   // These fields allow multiplexing over a single gRPC stream by matching
   // the requests and corresponding replies sent as `ResolverRequest` &
@@ -130,5 +154,8 @@ message ResolverRequest {
 
     UpdateQuoteRequest update_quote = 20;
     InvalidateQuoteRequest invalidate_quote = 21;
+
+    RefuseReservationRequest refuse_reservation = 30;
+    RefuseExecutionRequest refuse_execution = 31;
   }
 }

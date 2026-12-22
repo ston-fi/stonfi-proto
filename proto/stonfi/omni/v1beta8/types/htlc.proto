@@ -5,7 +5,8 @@ package stonfi.omni.v1beta8;
 import "stonfi/common/v1/types/asset_id.proto";
 import "stonfi/common/v1/types/chain_address.proto";
 
-// Version 1 of the off-chain HTLC order-details structure.
+// Version 1 of the off-chain HTLC order-details structure. This payload-schema
+// version is independent of the escrow ABI; Omniston 2.0 also uses this structure.
 message HtlcOrderDetailsV1 {
   // The ID of quote received from `QuoteRpc`
   string quote_id = 1;
@@ -16,17 +17,17 @@ message HtlcOrderDetailsV1 {
   // **Output asset** after the secret is disclosed.
   stonfi.common.v1.ChainAddress trader_dst_address = 3;
 
-  // The address on **Destination** blockchain that must disclose the secret to
-  // claim or redeem the **Output position** on the **Destination** blockchain.
-  //
-  // This address is distinct from `trader_dst_address`.
-  // It should be omitted when using public disclosure of the secret.
-  optional stonfi.common.v1.ChainAddress trader_dst_disclose_address = 4;
+  // Deprecated and ignored; it does not restrict who may disclose the secret.
+  // Preserve the exact serialized order-details bytes, including this field
+  // when present, when verifying the trader-authorized details commitment.
+  optional stonfi.common.v1.ChainAddress trader_dst_disclose_address = 4
+      [deprecated = true];
 
   // Ordered list of secret hashes, one per HTLC execution attempt.
   //
   // The secrets are hashed with the function specified in
   // `OrderSettlementData.htlc_hashing_function` of the `Quote`.
+  // Exactly one hash is used for this API's full-execution v2 profile.
   repeated bytes secret_hashes = 5;
 
   // TODO: Dutch auction info
@@ -41,6 +42,7 @@ message VersionedHtlcOrderDetails {
 message SecretModeGenerated {
   // Request the system to generate secrets automatically for the specified
   // number of executions. One secret is generated per execution/chunk.
+  // For v2 escrow settlement in this API, max_executions must be 1.
   uint32 max_executions = 1;
 }
 
@@ -50,11 +52,14 @@ message SecretModeProvided {
   //
   // The trader must use the hashing function specified in
   // `OrderSettlementData.htlc_hashing_function`.
+  // For v2 escrow settlement in this API, exactly one hash is required.
   repeated bytes hashes = 1;
 }
 
-// Allows the trader to choose how secrets for a multi-chunk HTLC position are
-// defined.
+// Allows the trader to choose how HTLC secrets are defined. V2 escrow
+// settlement in this API supports a single full execution only. Existing
+// legacy field encodings remain unchanged; v2 Merkle proofs and partial
+// execution are not exposed here.
 message HtlcSecrets {
 
   oneof secret_mode {
@@ -72,7 +77,6 @@ message HtlcSecrets {
   }
 }
 
-// Ton-specific parameters necessary to create the position on **Destination** blockchain.
 message TonHtlcDstPositionParams {
   bytes condition_code_cell = 1;
 }

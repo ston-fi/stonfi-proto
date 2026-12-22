@@ -1,0 +1,185 @@
+syntax = "proto3";
+
+package stonfi.omni.v1beta8;
+
+import "stonfi/common/v1/types/chain_address.proto";
+import "stonfi/omni/v1beta8/types/common.proto";
+
+// Timing shared by the input and output positions of a v2 HTLC execution.
+//
+// The four durations are consecutive, starting at the Input position reservation
+// timestamp. Each duration is in 0..65535 seconds, within both deployments'
+// constraints. Private completion is available from activation, including
+// during the Output position creation window.
+// The four contract-encoded durations occupy 16 bits each; their sum is at most
+// 262140 seconds. Reject values outside the range before contract encoding.
+// Later windows do not close previously available settlement operations.
+message PositionTimelocks {
+  // Actual Input position reservation timestamp in UTC seconds, also used
+  // by the Output position.
+  uint64 input_position_deployed_at = 1;
+
+  // Seconds from Input position reservation until Output position creation closes.
+  // Creation is
+  // allowed strictly before the end of this window.
+  uint32 output_position_creation_duration = 2;
+
+  // Additional seconds after Output position creation closes until public completion
+  // opens.
+  uint32 private_completion_duration = 3;
+
+  // Seconds from public completion opening until private rollback opens.
+  uint32 public_completion_duration = 4;
+
+  // Seconds from private rollback opening until public rollback opens.
+  uint32 private_rollback_duration = 5;
+}
+
+// Logical Input position terms and their authenticated parent-order reference for v2.
+//
+// Fields are unpacked values, not a protobuf encoding to hash as contract
+// terms. Use the selected escrow's canonical encoding and identity rules.
+// Some deployments keep fields in the authenticated parent rather than in the
+// terms themselves: on TON, the parent supplies the trader, input reference
+// and validity deadline, and order_address participates in StateInit rather
+// than in the terms cell hash. Authenticate that parent binding before using
+// its values. Other deployments include these values in the terms hash.
+// The Input position proof-mode flag is implicitly false for this single-execution
+// profile. No configurable proof mode or Merkle proof inputs are exposed.
+//
+// Amounts are unsigned decimal strings in the smallest unit of their asset.
+// Consumers must enforce the selected deployment's encoding and value bounds.
+message InputPositionTerms {
+  // Exactly one reference is required. The order type and selected contract
+  // determine the representation; it is not selected by blockchain alone.
+  oneof order_reference {
+    // Canonical parent order hash, exactly 32 bytes.
+    bytes order_hash = 1;
+
+    // Address of the parent order contract.
+    stonfi.common.v1.ChainAddress order_address = 2;
+  }
+
+  // Actual index assigned by Input position reserve, in 0..255. This API's v2 profile
+  // supports only a single full execution, so the index is zero.
+  uint32 execution_index = 3;
+
+  // Exactly 32 bytes. For this API's single-execution v2 profile, H(secret).
+  bytes hashlock = 4;
+  HashingFunction hashing_function = 5;
+
+  // Actual input amount reserved by the Input escrow contract.
+  string input_units = 10;
+
+  // Native-currency security deposit; separate from the transaction gas budget.
+  string input_security_deposit_units = 11;
+
+  // Trader on the source network, including the order's refund beneficiary.
+  stonfi.common.v1.ChainAddress trader_address = 12;
+
+  // Resolver on the source network and input beneficiary on completion.
+  stonfi.common.v1.ChainAddress resolver_address = 13;
+
+  // Address representing the input asset in the selected escrow's terms.
+  // This need not equal the asset's address in AssetId. For EVM ERC-20 it is
+  // the token contract; for TON it is the factory-owned jetton wallet.
+  // Validate according to the selected contract: for a TON wallet, verify
+  // the expected minter and owner, not equality with the minter address.
+  stonfi.common.v1.ChainAddress input_asset_reference_address = 14;
+
+  // Order validity boundary in UTC seconds, not an execution expiry.
+  // Reserve requires now < validity_deadline. Cancellation, slot exhaustion
+  // and decommission may close admission earlier.
+  uint64 validity_deadline = 15;
+
+  PositionTimelocks timelocks = 16;
+}
+
+// Logical Output position terms for v2, fixed by the actual Input position reserve and
+// authorized
+// order intent before Output position creation. These terms do not assert that the
+// Output position exists.
+//
+// Encode with the selected escrow's canonical mapping, never by hashing the
+// protobuf serialization. Validate every term, the deployment/parent context
+// and actual funding before disclosing the secret. A nonmatching candidate
+// with the same quote_id and execution_index is not this execution's Output position.
+//
+// This profile selects the canonical no-callback value (zero hash on EVM,
+// absent callback on TON). The Output position always uses a concrete secret hash without
+// Merkle proof mode. Net output and fee amounts are derived, not extra terms.
+// Amounts are unsigned decimal strings subject to deployment encoding bounds.
+message OutputPositionTerms {
+  // Same identifier and format as Quote.quote_id. Decode its hexadecimal
+  // 256-bit value for the contract; do not hash its UTF-8 representation.
+  string quote_id = 1;
+
+  // Actual index assigned by the Input position reserve; zero in this profile.
+  uint32 execution_index = 2;
+
+  // H(secret), exactly 32 bytes; never a Merkle root.
+  bytes hashlock = 3;
+  HashingFunction hashing_function = 4;
+
+  // Address representing the output asset in the selected escrow's terms.
+  // This need not equal the address in AssetId. For EVM ERC-20 it is the token
+  // contract; for TON it is the factory-owned jetton wallet, whose minter and
+  // owner must be verified. Native-asset markers follow the selected contract
+  // mapping; the EVM native-output path uses the zero address.
+  stonfi.common.v1.ChainAddress output_asset_reference_address = 5;
+
+  // Gross output, including integrator and protocol fees. Equals
+  // Execution.resolver_sends_units, not Execution.output_units (net).
+  string output_units = 6;
+
+  // Trader-authorized destination payout beneficiary.
+  stonfi.common.v1.ChainAddress trader_address = 7;
+
+  // Resolver on the destination network and principal rollback beneficiary.
+  // Obtain the authenticated destination address for the actual resolver;
+  // do not copy its source address across networks.
+  stonfi.common.v1.ChainAddress resolver_address = 8;
+
+  // Native-currency security deposit; separate from output and gas budgets.
+  string output_security_deposit_units = 9;
+
+  // Exactly the same anchor and durations as the actual Input position terms.
+  PositionTimelocks timelocks = 10;
+
+  // Fee recipients. Absence maps to the selected contract's canonical empty
+  // recipient (EVM zero address or TON null) where its fee rules permit it.
+  optional stonfi.common.v1.ChainAddress integrator_address = 20;
+  optional stonfi.common.v1.ChainAddress protocol_fee_recipient_address = 21;
+
+  // Parts per million, denominator 1,000,000; each rate is at most 10,000.
+  uint32 integrator_fee_ppm = 22;
+
+  // Effective protocol rate, including the server-side folded share of the
+  // integrator fee. No separate protocol-share parameter reaches the contract.
+  uint32 protocol_fee_ppm = 23;
+}
+
+// Authorization for public rollback of one Input or Output position.
+//
+// The containing field determines the rollback purpose. The Execution and Quote
+// identify the target position, chain and factory. Those values must match the
+// signed authorization.
+//
+// On EVM/TRON, pass `issued_at` and `signature` as the RollbackAttestation
+// contract argument. On TON, build the typed attestation cell from the purpose
+// tag, network GLOBALID, factory address, position address and `issued_at`,
+// then attach `signature`.
+message RollbackAttestation {
+  // Signed issuance time in Unix seconds. It is no earlier than the target
+  // position's public rollback opening and no later than chain time when verified.
+  // It does not expire and is not the time the API response was received.
+  uint64 issued_at = 1;
+
+  // Raw signature bytes, base64-encoded in JSON.
+  // EVM/TRON verify an EOA signature or a variable-length ERC-1271 signature
+  // against the EIP-712 digest for the Input or Output public rollback type
+  // (`positionHash`, `issuedAt`) in the factory's signing domain.
+  // TON verifies a 64-byte Ed25519 signature over the representation hash of
+  // the typed attestation cell.
+  bytes signature = 2;
+}
