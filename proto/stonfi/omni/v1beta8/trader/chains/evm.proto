@@ -50,11 +50,10 @@ message BuildEvmOrderPayloadRequest {
   // This parameter should be omitted for intrachain swaps
   optional HtlcSecrets htlc_secrets = 20;
 
-  // (HTLC-only) The address on **Destination blockchain** that can disclose the
-  // secret to claim the **Output position**.
-  //
-  // This address should be omitted when using public disclosure of the secret.
-  optional stonfi.common.v1.ChainAddress trader_dst_disclose_address = 21;
+  // Deprecated and silently ignored, including when provided by older SDKs.
+  // It does not restrict who may disclose the secret.
+  optional stonfi.common.v1.ChainAddress trader_dst_disclose_address = 21
+      [deprecated = true];
 }
 
 // Unsigned EVM order payload and companion data required for registration.

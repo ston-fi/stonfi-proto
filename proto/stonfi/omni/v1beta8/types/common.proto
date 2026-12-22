@@ -6,6 +6,15 @@ package stonfi.omni.v1beta8;
 // alive.
 message KeepAlive {}
 
+// Public ABI version reported by the selected escrow contract.
+message EscrowAbiVersion {
+  // ABI major. Compatible interface extensions keep this value.
+  uint32 major = 1;
+
+  // ABI minor. An omitted JSON value means zero.
+  uint32 minor = 2;
+}
+
 // Hashing functions supported by HTLC-related flows.
 enum HashingFunction {
   HASHING_FUNCTION_KECCAK256 = 0;

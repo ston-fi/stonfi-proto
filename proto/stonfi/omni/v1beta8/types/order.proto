@@ -4,6 +4,7 @@ package stonfi.omni.v1beta8;
 
 import "stonfi/common/v1/types/chain_address.proto";
 import "stonfi/omni/v1beta8/types/common.proto";
+import "stonfi/omni/v1beta8/types/position.proto";
 
 //////////////////////////////////////////////
 // Execution details
@@ -21,9 +22,10 @@ enum ExecutionPhase {
   // funded. Authenticate the actual position before disclosing a secret.
   EXECUTION_PHASE_CREATED = 0;
 
-  // (HTLC only) The creation transaction has reached on-chain finality and can
-  // no longer be reverted. The resolver that created the reservation may
-  // proceed with the successful completion flow of the execution.
+  // (HTLC only) The service reports the position as ready for private
+  // completion under its observation policy. In v2, the contract permits
+  // private completion immediately from activation, including during the output
+  // creation window; waiting for finality is the resolver's responsibility.
   EXECUTION_PHASE_READY_FOR_PRIVATE_COMPLETION = 1;
 
   // (HTLC only) Public completion is allowed: the private completion window for
@@ -36,8 +38,10 @@ enum ExecutionPhase {
   EXECUTION_PHASE_READY_FOR_PRIVATE_ROLLBACK = 3;
 
   // Public rollback is allowed. Any authorized resolver may proceed with
-  // rollback according to protocol rules. Only the **Input position** enters
-  // this phase.
+  // rollback according to protocol rules. For v2 this applies to either
+  // position, subject to its distinct rollback attestation. Reaching this
+  // phase does not guarantee that an attestation can already be issued.
+  // Legacy flows expose this phase only for the **Input position**.
   EXECUTION_PHASE_READY_FOR_PUBLIC_ROLLBACK = 4;
 
   // Final state: the execution completed successfully (funds unlocked as
@@ -47,12 +51,19 @@ enum ExecutionPhase {
   // Final state: the execution has been rolled back according to protocol
   // rules.
   EXECUTION_PHASE_ROLLED_BACK = 11;
+
+  // Final state for output only. The service has confirmed that the matching
+  // position was never created and can no longer be created/activated.
+  // An existing Output position does not enter this phase when its creation deadline
+  // passes.
+  EXECUTION_PHASE_CREATION_PROHIBITED = 12;
 }
 
 // Availability windows for completion and rollback of a position.
 message ExecutionPhaseTimestamps {
   // (HTLC only) Timestamp (UTC seconds) after which the resolver that created
   // the reservation may proceed with private completion of this position.
+  // In v2 this is available from activation, not after a finality cooldown.
   optional uint64 private_completion_available_timestamp = 1;
 
   // (HTLC only) Timestamp (UTC seconds) after which this position becomes
@@ -69,7 +80,9 @@ message ExecutionPhaseTimestamps {
   // Timestamp (UTC seconds) after which any authorized resolver may proceed
   // with public rollback.
   //
-  // This field is only defined for the **Input position**.
+  // Defined for both positions in v2, and only for the **Input position** in
+  // legacy flows. Public rollback additionally requires the corresponding
+  // attestation. Opening a later window does not close earlier operations.
   optional uint64 public_rollback_available_timestamp = 4;
 }
 
@@ -111,8 +124,14 @@ message Execution {
   // Name of the resolver.
   string resolver_name = 7;
 
-  // Address of the **Input position** on **Source blockchain**.
-  stonfi.common.v1.ChainAddress input_position_address = 10;
+  // True once the service accepts the resolver's `refuse_execution` notification
+  // declining HTLC Output position creation for this fill. It stays true even
+  // if the position is later created.
+  bool execution_refused = 8;
+
+  // Input position contract address for legacy escrow and v2 TON.
+  // Exactly one of input_position_address and input_position_hash is set.
+  optional stonfi.common.v1.ChainAddress input_position_address = 10;
 
   // Current lifecycle phase of the **Input position** on **Source blockchain**.
   //
@@ -128,6 +147,16 @@ message Execution {
   // receive the **Input asset** upon successful completion of the execution.
   stonfi.common.v1.ChainAddress src_resolver_address = 13;
 
+  // V2 EVM position identifier, exactly 32 bytes, within the Input escrow
+  // contract selected in Quote's OrderSettlementData.src_protocol_contract_address.
+  // Exactly one of input_position_address and input_position_hash is set.
+  // Recompute from input_position_terms using that contract's canonical encoding.
+  optional bytes input_position_hash = 14;
+
+  // Complete logical Input position terms for a v2 HTLC execution, populated after the
+  // actual reserve. Omitted for legacy and bilateral settlement.
+  optional InputPositionTerms input_position_terms = 15;
+
   // Creation/funding or reservation of the Input position on the source network.
   optional string input_position_creation_tx_hash = 16;
 
@@ -137,10 +166,11 @@ message Execution {
   // Rollback of the Input position on the source network.
   optional string input_position_rollback_tx_hash = 18;
 
-  // **[HTLC-Only]** Address of the **Output position** on **Destination
-  // blockchain**
-  //
-  // This parameter is present for HTLC flows and omitted for intrachain flows.
+  // HTLC Output position contract address for legacy escrow and v2 TON.
+  // Exactly one of output_position_address and output_position_hash is set
+  // for HTLC flows; both are omitted for intrachain flows.
+  // A derived address may be supplied before creation; its presence does not
+  // prove that the position exists or is funded.
   optional stonfi.common.v1.ChainAddress output_position_address = 20;
 
   // **[HTLC-Only]** Current lifecycle phase of the **Output position** on
@@ -148,6 +178,9 @@ message Execution {
   //
   // This is a separate phase track from `input_position_phase`.
   // This parameter is present for HTLC flows and omitted for intrachain flows.
+  // Before creation, the phase has the zero/default CREATED representation.
+  // This value alone does not establish that the position exists on-chain.
+  // CREATION_PROHIBITED reports terminal non-creation.
   optional ExecutionPhase output_position_phase = 21;
 
   // **[HTLC-Only]** Timestamps that define when completion or rollback becomes
@@ -156,6 +189,30 @@ message Execution {
   //
   // This parameter is present for HTLC flows and omitted for intrachain flows.
   optional ExecutionPhaseTimestamps output_position_phase_timestamps = 22;
+
+  // Exclusive v2 Output position creation deadline in UTC seconds:
+  // input_position_deployed_at + output_position_creation_duration.
+  // Creation is allowed strictly before this timestamp.
+  // Existing positions remain settleable afterwards.
+  // Passing this timestamp alone does not establish CREATION_PROHIBITED.
+  // Omitted for legacy and bilateral settlement.
+  optional uint64 output_position_creation_deadline = 23;
+
+  // V2 EVM position identifier, exactly 32 bytes, within the Output escrow
+  // contract selected in Quote's OrderSettlementData.dst_protocol_contract_address.
+  // Exactly one of output_position_address and output_position_hash is set
+  // for HTLC flows; both are omitted for intrachain flows.
+  // Recompute from output_position_terms using that contract's canonical encoding.
+  // May be supplied before creation; its presence does not prove funding.
+  optional bytes output_position_hash = 24;
+
+  // Complete logical Output position terms, fixed at Input position reserve and
+  // available before
+  // Output position creation. Identical terms are supplied to the resolver and trader.
+  // Recompute them from the authenticated Input position/order and Quote before using
+  // them. Presence of these terms does not establish Output position creation or funding.
+  // Omitted for legacy and bilateral settlement.
+  optional OutputPositionTerms output_position_terms = 25;
 
   // Creation and funding of the Output position on the destination network.
   optional string output_position_creation_tx_hash = 26;
@@ -207,6 +264,17 @@ message Order {
 
   // Cancellation mode currently available to the trader for this **Order**.
   OrderCancellationMode cancellation_mode = 5;
+
+  // True once the service accepts the exclusive resolver's `refuse_reservation`
+  // notification declining the Input position reservation. It stays true even
+  // if the order is later filled.
+  bool reservation_refused = 6;
+
+  // Public ABI version of the escrow contracts selected in the Quote. For HTLC,
+  // both contracts have this same major and minor. Present for v2 orders,
+  // including before their first execution, and omitted for legacy. Use this
+  // version with the selected deployments to verify the positions on-chain.
+  optional EscrowAbiVersion escrow_abi_version = 7;
 
   // List of executions that attempt to fill the order
   repeated Execution executions = 10;

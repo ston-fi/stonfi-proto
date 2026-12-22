@@ -51,11 +51,19 @@ message SwapSettlementParams {
 
 // Additional parameters of RFQ specific to the **Order settlement**.
 message OrderSettlementParams {
-  // Additional order-settlement preferences.
+  // Escrow ABI majors supported by the client, for example [2]. The service
+  // selects the highest mutually supported usable major. Omniston 2.0 uses
+  // major 2 and initially minor 0; major 1 is not an alias for it.
   //
-  // This message is intentionally minimal in the current version and is
-  // reserved for future order-specific controls such as partial-fill,
-  // expiration, or auction-related settings.
+  // Compatible ABI extensions advance ABI minor. Vendor implementation
+  // versions are independent and do not select ABI features. Existing
+  // operations remain usable on later minors of the same ABI major. An
+  // operation requiring a newer minor is unavailable on an older deployment.
+  //
+  // An empty/omitted list selects legacy contracts during the transition
+  // period and is rejected after its cutoff. A nonempty list with no usable
+  // supported version is rejected, never silently downgraded to legacy.
+  repeated uint32 supported_escrow_abi_versions = 1;
 }
 
 // Additional parameters of request specific to settlement methods.
@@ -105,6 +113,10 @@ message SwapSettlementData {
 }
 
 // Additional data of the quote specific to the **Order settlement**.
+//
+// The ABI version describes the selected contracts and matches their
+// getEscrowContractInfo metadata. Recognize legacy deployments by their
+// configured addresses.
 //
 // TODO: In the next version of API this structure should be refactored.
 // Chain-specific parameters, common to all quotes, like `src_wrapped_native_token_address`
@@ -214,6 +226,9 @@ message OrderSettlementData {
   // **Output asset**.
   //
   // This field is copied from `ProtocolParams` of `QuoteRequestedEvent`.
+  // For v2 it is the effective rate after server-side folding of the protocol
+  // share of the integrator fee, capped at 10,000 (1%). The share
+  // itself is not a Quote or contract parameter.
   uint32 protocol_fee_pips = 31;
 
   // Address of the wallet on **Destination blockchain** that will receive the
@@ -222,6 +237,11 @@ message OrderSettlementData {
   // If specified, this address must be used when building the destination-side
   // transaction.
   optional stonfi.common.v1.ChainAddress protocol_fee_recipient_address = 32;
+
+  // Public ABI version of src_protocol_contract_address and, for HTLC,
+  // dst_protocol_contract_address. Both HTLC contracts have this same major
+  // and minor. Present for v2 order settlement and omitted for legacy.
+  optional EscrowAbiVersion escrow_abi_version = 33;
 }
 
 // A request for quote (RFQ) sent by the trader
